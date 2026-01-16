@@ -1,36 +1,56 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+## What is this?
 
-## Getting Started
+This is a repo meant to easily reproduce a tree-shaking bug that happens when using Zod together with NextJS.
 
-First, run the development server:
+I created this repo running: `npx create-next-app@latest my-app --yes` as suggested by NextJS "getting started".
 
-```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+Then, in a second commit, I installed Zod and created a simple client component called Zodder.
+This component simply imports Zod using `import * as z from zod/mini` and parses a string.
+
+## How to reproduce the issue
+
+```
+npm i
+npm run build
+npx next experimental-analyze
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Then navigate to http://localhost:4000.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+You will see that the bundle contains all Zod locales, which are unused and very heavy; they should be tree-shaken away.
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+## A few ways to make it work
 
-## Learn More
+To try this methods, remember to run each time the line below, so you update the .next and you can check whether the locales are present in the bundle or not:
 
-To learn more about Next.js, take a look at the following resources:
+```
+npm run build && npx next experimental-analyze
+```
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+1. Importing `zod` instead of `zod/mini` in the zodder component seems to work. Locales are not present anymore.
+2. Going into `node_modules/zod/package.json` and editing the `./mini` `exports` configuration to this seems to work:
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+```
+"./mini": {
+  "@zod/source": "./src/mini/index.ts",
+  "types": "./mini/index.d.cts",
+  "import": "./v4/mini/external.js",   <-- only line changed
+  "require": "./mini/index.cjs"
+},
+```
 
-## Deploy on Vercel
+I did this because `./mini` in the package.json links to `zod/mini/index.js`, which just imports `zod/v4/mini/index.js`, which just imports `zod/v4/mini/externals.js`.
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+3. Removing the line `export { z };` in `zod/v4/mini/index.js` seems to work.
+   Notice that the import line when using the standard `import * as z from 'zod'` (which is just `zod/index.js` -> `./v4/classic/external.js`) has a similar line in `zod/index.js`, but it's not causing any issue apparently.
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+## Related issues
+
+This seems to have been talked a lot in the zod issues. Everybody seems to have found their solution, the only remaining ones are the issues related to NextJS
+
+https://github.com/colinhacks/zod/issues/4433
+https://github.com/colinhacks/zod/issues/4572
+https://github.com/colinhacks/zod/issues/4637
+https://github.com/colinhacks/zod/issues/4798
+https://github.com/colinhacks/zod/issues/5206
+https://github.com/colinhacks/zod/issues/5561
